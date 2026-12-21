@@ -19,6 +19,31 @@ var { ExtensionCommon } = ChromeUtils.importESModule(
  */
 this.LightningMenus = class extends ExtensionCommon.ExtensionAPI {
   /**
+   * Opens a URL in the system default handler (browser, or Teams/kMeet app
+   * if registered for the link). Newer Thunderbird refuses loadURI() without
+   * a triggering principal, so use Thunderbird's own helper when available.
+   *
+   * @param {string} url - The URL to open
+   */
+  openExternally(url) {
+    try {
+      const { openLinkExternally } = ChromeUtils.importESModule(
+        "resource:///modules/LinkHelper.sys.mjs",
+      );
+      openLinkExternally(url, { addToHistory: false });
+    } catch (e) {
+      // Older Thunderbird without LinkHelper.sys.mjs
+      console.log("LinkHelper unavailable, using protocol service:", e);
+      Cc["@mozilla.org/uriloader/external-protocol-service;1"]
+        .getService(Ci.nsIExternalProtocolService)
+        .loadURI(
+          Services.io.newURI(url),
+          Services.scriptSecurityManager.getSystemPrincipal(),
+        );
+    }
+  }
+
+  /**
    * Extracts Microsoft Teams meeting URL from event description
    * Handles multiple Teams URL formats:
    * 1. URLs in angle brackets <https://teams.live.com/...>
@@ -742,26 +767,10 @@ this.LightningMenus = class extends ExtensionCommon.ExtensionAPI {
                   if (url) {
                     console.log("Opening URL:", url);
                     try {
-                      // Create a nsIURI object for the URL
-                      var uri = Components.classes[
-                        "@mozilla.org/network/io-service;1"
-                      ]
-                        .getService(Components.interfaces.nsIIOService)
-                        .newURI(url);
-
-                      // Get the protocol handler to open URLs
-                      var protocolSvc = Components.classes[
-                        "@mozilla.org/uriloader/external-protocol-service;1"
-                      ].getService(
-                        Components.interfaces.nsIExternalProtocolService,
-                      );
-
-                      // Open the URL in the default browser
-                      protocolSvc.loadURI(uri);
+                      self.openExternally(url);
                     } catch (e) {
                       console.error("Error opening URL:", e);
-                      // Fallback method if the protocol service fails
-                      targetWindow.open(url);
+                      targetWindow.alert("Could not open meeting link: " + url);
                     }
                   } else {
                     console.log("No URLs found in description");
@@ -1268,6 +1277,7 @@ this.LightningMenus = class extends ExtensionCommon.ExtensionAPI {
       }
 
       const window = widget.ownerDocument.defaultView;
+      const self = this;
 
       // Create the Join Meeting button
       const joinButton = widget.ownerDocument.createXULElement("button");
@@ -1279,22 +1289,10 @@ this.LightningMenus = class extends ExtensionCommon.ExtensionAPI {
       joinButton.addEventListener("command", function () {
         console.log("Join Meeting button clicked, opening:", meetingUrl);
         try {
-          // Create a nsIURI object for the URL
-          const uri = Components.classes["@mozilla.org/network/io-service;1"]
-            .getService(Components.interfaces.nsIIOService)
-            .newURI(meetingUrl);
-
-          // Get the protocol handler to open URLs
-          const protocolSvc = Components.classes[
-            "@mozilla.org/uriloader/external-protocol-service;1"
-          ].getService(Components.interfaces.nsIExternalProtocolService);
-
-          // Open the URL in the default browser
-          protocolSvc.loadURI(uri);
+          self.openExternally(meetingUrl);
         } catch (e) {
           console.error("Error opening meeting URL:", e);
-          // Fallback method if the protocol service fails
-          window.open(meetingUrl);
+          window.alert("Could not open meeting link: " + meetingUrl);
         }
       });
 
